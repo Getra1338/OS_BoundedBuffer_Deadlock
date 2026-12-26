@@ -17,7 +17,7 @@
 
 #set page(
   paper: "a4",
-  margin: (top: 2.3cm, bottom: 2.3cm, left: 2.4cm, right: 2.4cm),
+  margin: (top: 1.9cm, bottom: 1.9cm, left: 1.9cm, right: 1.9cm),
   header: context {
     if here().page() > 1 {
       set text(font: "Liberation Sans", size: 8.2pt, fill: text-muted)
@@ -43,7 +43,7 @@
 
 #set text(
   font: "Liberation Serif",
-  size: 10.5pt,
+  size: 9.7pt,
   lang: "tr",
   region: "TR",
   fill: text-body,
@@ -51,18 +51,18 @@
 
 #set par(
   justify: true,
-  leading: 0.65em,
-  spacing: 0.85em,
+  leading: 0.56em,
+  spacing: 0.62em,
 )
 
-#set list(indent: 0.6em, body-indent: 0.5em, spacing: 0.55em)
+#set list(indent: 0.55em, body-indent: 0.45em, spacing: 0.35em)
 
 #set heading(numbering: "a.1.")
 
 #show heading.where(level: 1): it => {
-  v(0.8em, weak: true)
-  block(width: 100%, below: 0.7em, sticky: true)[
-    #set text(font: "Liberation Sans", size: 13.5pt, weight: "bold", fill: primary)
+  v(0.65em, weak: true)
+  block(width: 100%, below: 0.45em, sticky: true)[
+    #set text(font: "Liberation Sans", size: 12.2pt, weight: "bold", fill: primary)
     #if it.numbering != none {
       counter(heading).display(it.numbering)
       h(0.35em)
@@ -74,9 +74,9 @@
 }
 
 #show heading.where(level: 2): it => {
-  v(0.75em, weak: true)
-  block(width: 100%, below: 0.45em, sticky: true)[
-    #set text(font: "Liberation Sans", size: 11.2pt, weight: "bold", fill: accent)
+  v(0.5em, weak: true)
+  block(width: 100%, below: 0.3em, sticky: true)[
+    #set text(font: "Liberation Sans", size: 10.4pt, weight: "bold", fill: accent)
     #if it.numbering != none {
       counter(heading).display(it.numbering)
       h(0.35em)
@@ -86,21 +86,21 @@
 }
 
 #show figure.caption: it => {
-  set text(font: "Liberation Serif", size: 9.2pt, style: "italic", fill: text-muted)
-  set par(justify: true, leading: 0.55em)
+  set text(font: "Liberation Serif", size: 8.6pt, style: "italic", fill: text-muted)
+  set par(justify: true, leading: 0.48em)
   it
 }
 
 #show table.cell.where(y: 0): strong
 
 #let academic-table(columns: (), align: left, headers: (), rows: ()) = {
-  set text(font: "Liberation Sans", size: 8.7pt, fill: text-body)
-  set par(justify: false, leading: 0.42em)
+  set text(font: "Liberation Sans", size: 8.3pt, fill: text-body)
+  set par(justify: false, leading: 0.38em)
   block(breakable: false)[
     #table(
       columns: columns,
       align: align,
-      inset: (x: 5.5pt, y: 4.5pt),
+      inset: (x: 5pt, y: 3.6pt),
       stroke: (x, y) => (
         top: if y == 0 { 1.1pt + accent } else { 0.5pt + border-color },
         bottom: if y == 0 { 0.9pt + accent } else { 0.5pt + border-color },
@@ -123,16 +123,16 @@
 #let placeholder(label, body) = {
   block(
     width: 100%,
-    inset: (x: 11pt, y: 8.5pt),
+    inset: (x: 9pt, y: 6.5pt),
     radius: 3pt,
     fill: rgb("#F8FAFC"),
     stroke: (left: 3pt + accent, top: 0.6pt + border-color, right: 0.6pt + border-color, bottom: 0.6pt + border-color),
     breakable: false,
   )[
-    #set text(font: "Liberation Sans", size: 9.2pt, weight: "bold", fill: accent)
+    #set text(font: "Liberation Sans", size: 8.8pt, weight: "bold", fill: accent)
     [#label]
-    #v(0.2em)
-    #set text(font: "Liberation Serif", size: 9.5pt, style: "italic", weight: "regular", fill: text-muted)
+    #v(0.15em)
+    #set text(font: "Liberation Serif", size: 9pt, style: "italic", weight: "regular", fill: text-muted)
     #body
   ]
 }
@@ -140,16 +140,16 @@
 #let chart-placeholder(title, note) = {
   block(
     width: 100%,
-    inset: (x: 12pt, y: 16pt),
+    inset: (x: 8pt, y: 10pt),
     radius: 4pt,
     fill: rgb("#F8FAFC"),
     stroke: (paint: border-color, thickness: 0.9pt, dash: "dashed"),
     breakable: false,
   )[
     #align(center)[
-      #text(font: "Liberation Sans", size: 9.4pt, weight: "bold", fill: text-muted)[#title]
-      #v(0.25em)
-      #text(font: "Liberation Serif", size: 9pt, style: "italic", fill: text-muted)[#note]
+      #text(font: "Liberation Sans", size: 8.6pt, weight: "bold", fill: text-muted)[#title]
+      #v(0.2em)
+      #text(font: "Liberation Serif", size: 8.3pt, style: "italic", fill: text-muted)[#note]
     ]
   ]
 }
@@ -253,7 +253,7 @@ Sistem, her biri tek bir sorumluluk taşıyan ve birbirleriyle yalnızca başlı
 
 #v(0.25em)
 #figure(
-  image("figures/mimari_diyagram.svg", width: 96%),
+  image("figures/mimari_diyagram.svg", width: 84%),
   supplement: [Şekil],
   numbering: _ => "b.1",
   caption: [Modüller arasındaki denetim ve veri akışı ile tampon işlemlerinden izleme modüllerine giden bildirimler.],
@@ -423,7 +423,7 @@ Kaynak çekişmesi analizi ise talep ve edinme kancaları üzerinden gerçek zam
 
 #v(0.4em)
 #figure(
-  image("figures/wfg_cycle_diagram.png", width: 100%),
+  image("figures/wfg_cycle_diagram.png", width: 92%),
   supplement: [Şekil],
   numbering: _ => "d.1",
   caption: [Sol panelde iki iş parçacığı ile iki kaynak arasındaki kapalı döngüsel bekleme (kilitlenme) ilişkisi, sağ panelde ise döngü oluşturmayan ancak kaynak çekişmesini ve uzun süreli bloke uyarısını tetikleyen çoklu bekleme durumu karşılaştırmalı olarak gösterilmektedir.],
@@ -464,8 +464,6 @@ Geliştirilen modül, *60 saniyelik ana deney koşularından bağımsız* olarak
 #v(0.2em)
 
 Ek olarak aynı 7 senaryoluk test paketi *ThreadSanitizer* dinamik yarış durumu denetleyicisiyle çalıştırılmış; tüm senaryolar veri yarışı veya kilit sırası ihlali uyarısı olmadan *7/7 başarılı* olarak tamamlanmıştır. Bu doğrulama sonuçları, modülün ilerleyen aşamalarda entegre edilecek 60 saniyelik ana deneylere güvenilir bir temel sunduğunu göstermektedir.
-
-#pagebreak()
 
 // ============================================================================
 // e. DENEYLER
@@ -524,32 +522,59 @@ Beş deneyin tamamlanmasıyla elde edilecek ham metrik kayıtları aşağıdaki 
 )
 #v(0.4em)
 
-// Faz 3 grafik ekleme noktası: figures/exp_throughput.png
-#chart-placeholder(
-  "Şekil f.1 (Yer Tutucu): Deneylere Göre Üretim, Tüketim ve Toplam İşlem Hızı",
-  "Faz 3 deney verileri üretildikten sonra işlem hızı karşılaştırma grafiği buraya eklenecektir.",
+#v(0.25em)
+#grid(
+  columns: (1fr, 1fr),
+  column-gutter: 8pt,
+  row-gutter: 8pt,
+  chart-placeholder(
+    "Şekil f.1 (Yer Tutucu): İşlem Hızı",
+    "Üretim, tüketim ve toplam işlem hızı (işl./sn) grafiği buraya eklenecektir.",
+  ),
+  chart-placeholder(
+    "Şekil f.2 (Yer Tutucu): Bekleme ve Bloke Süreleri",
+    "Ortalama bekleme ve bloke süreleri (ms) grafiği buraya eklenecektir.",
+  ),
+  chart-placeholder(
+    "Şekil f.3 (Yer Tutucu): Kilitlenme Sayısı ve Sıklığı",
+    "Toplam kilitlenme sayısı ve olay/dk sıklık grafiği buraya eklenecektir.",
+  ),
+  chart-placeholder(
+    "Şekil f.4 (Yer Tutucu): CPU Süresi ve Kullanım Yüzdesi",
+    "Kullanıcı/sistem CPU süresi ve yaklaşık kullanım (%) grafiği buraya eklenecektir.",
+  ),
 )
-#v(0.3em)
 
-// Faz 3 grafik ekleme noktası: figures/exp_wait_block.png
-#chart-placeholder(
-  "Şekil f.2 (Yer Tutucu): Deneylere Göre Ortalama Bekleme ve Bloke Olma Süreleri",
-  "Faz 3 deney verileri üretildikten sonra bekleme ve bloke süreleri grafiği buraya eklenecektir.",
-)
-#v(0.3em)
-
-// Faz 3 grafik ekleme noktası: figures/exp_deadlocks.png
-#chart-placeholder(
-  "Şekil f.3 (Yer Tutucu): Deneylere Göre Kilitlenme Sayısı ve Sıklığı",
-  "Faz 3 deney verileri üretildikten sonra kilitlenme sayısı ve olay/dk sıklık grafiği buraya eklenecektir.",
-)
-#v(0.3em)
-
-// Faz 3 grafik ekleme noktası: figures/exp_cpu.png
-#chart-placeholder(
-  "Şekil f.4 (Yer Tutucu): Deneylere Göre Kullanıcı/Sistem CPU Süresi ve Kullanım Yüzdesi",
-  "Faz 3 deney verileri üretildikten sonra CPU süresi ve yaklaşık kullanım yüzdesi grafiği buraya eklenecektir.",
-)
+// Faz 3/4 gerçek grafikler hazır olduğunda yukarıdaki yer tutucu grid yerine açılacak 2x2 yapı:
+// #grid(
+//   columns: (1fr, 1fr),
+//   column-gutter: 8pt,
+//   row-gutter: 8pt,
+//   figure(
+//     image("figures/exp_throughput.png", width: 100%),
+//     supplement: [Şekil],
+//     numbering: _ => "f.1",
+//     caption: [Deneylere göre üretim, tüketim ve toplam işlem hızı (işl./sn).],
+//   ),
+//   figure(
+//     image("figures/exp_wait_block.png", width: 100%),
+//     supplement: [Şekil],
+//     numbering: _ => "f.2",
+//     caption: [Deneylere göre ortalama bekleme ve bloke olma süreleri (ms).],
+//   ),
+//   figure(
+//     image("figures/exp_deadlocks.png", width: 100%),
+//     supplement: [Şekil],
+//     numbering: _ => "f.3",
+//     caption: [Deneylere göre kilitlenme sayısı ve sıklığı (olay/dk).],
+//   ),
+//   figure(
+//     image("figures/exp_cpu.png", width: 100%),
+//     supplement: [Şekil],
+//     numbering: _ => "f.4",
+//     caption: [Deneylere göre kullanıcı/sistem CPU süresi ve kullanım yüzdesi (%).],
+//   ),
+// )
 
 // ============================================================================
 // g. SONUÇ
