@@ -238,9 +238,9 @@
 // ============================================================================
 = Giriş
 
-#placeholder("KİŞİ 2 (Zehra) metni eklenecek")[
-  Bu bölümde projenin amacı, çoklu iş parçacıklı sınırlı tampon probleminin kapsamı, gerçek dünya karşılıkları (görev kuyruklama, veri hatları, iş sıralama ve paylaşılan kaynak yönetimi) ve raporun genel akışı özetlenecektir.
-]
+Bu çalışmada, çoklu iş parçacıklı sistemlerde karşılaşılan senkronizasyon sorunları ve kilitlenme (deadlock) durumları incelenmiştir. C dilinde POSIX iş parçacıkları kütüphanesi kullanılarak, sınırlı dairesel tampon mimarisine sahip bir üretici-tüketici simülasyonu geliştirilmiştir.
+
+Projenin amacı; paylaşılan tamponlara eşzamanlı erişimi karşılıklı dışlama kilidi ve koşul değişkeni ile yarış koşulu olmadan yönetmek, meşgul bekleme yapmadan çalışmak ve bağımsız bir izleme iş parçacığı aracılığıyla kilitlenmeleri Bekleme Grafiği (WFG) üzerinden tespit etmektir. Ayrıca farklı iş yükleri ve kilit alma sıraları altında üretim ve tüketim hızı, bekleme ve bloke olma süreleri ile CPU kullanımı ölçülerek karşılaştırılmıştır.
 
 // ============================================================================
 // b. TASARIM YAKLAŞIMI
@@ -485,102 +485,111 @@ Sistemin farklı iş yükleri, darboğaz koşulları ve kilitlenme senaryoları 
     ([*Deney 5:* Döngüsel Bağımlılık], [60 sn], [2 Üretici \ (her biri 100 ms)], [10 Tüketici \ (her biri 10 ms)], [A\[5\], B\[5\]], [2 üretici → A; 2 tüketici A → B; 6 tüketici B → A; 2 tüketici A tüketir]),
   ),
 )
-#v(0.4em)
+#v(0.3em)
 
-#placeholder("KİŞİ 2 (Zehra) deney açıklaması eklenecek")[
-  Bu alanda her bir deneyin kurulum gerekçesi, yapılandırma dosyası özellikleri, test ortamı (işletim sistemi, çekirdek sayısı, derleme ayarları) ve çalışma sırasında gözlenen davranış notları eklenecektir.
-]
+Uygulama, beş farklı yapılandırma senaryosu altında yaklaşık 60’ar saniye çalıştırılarak her koşu için zaman damgalı günlükler ve performans ölçüm kayıtları üretilmiştir. Senaryolara ilişkin gözlemler aşağıda özetlenmiştir:
+
+- *Deney 1 – Dengeli Üretici-Tüketici:* İki üretici ve iki tüketicinin dengeli aralıklarla tek bir tampon (R0) üzerinde çalıştığı temel senaryodur. 60,010 saniyede 11.772 üretim ve 11.770 tüketim gerçekleşmiştir (196,17 / 196,13 işlem/sn). Ortalama üretim bekleme süresi 0,000 ms, ortalama tüketim bekleme süresi 0,008 ms ve ortalama bloke süresi 0,020 ms (toplam 231,622 ms) olarak ölçülmüştür. Kaynak R0’da 1.589 çekişme (en fazla 4 eşzamanlı bekleyen) kaydedilmiş, CPU kullanımı %0,96 düzeyinde kalmış ve kilitlenme oluşmamıştır.
+- *Deney 2 – Yüksek Yük:* Beş deney arasında en yüksek işlem hacmine ulaşılan senaryodur. 60,011 saniyede 59.289 üretim (987,98 işlem/sn) ve 59.287 tüketim (987,94 işlem/sn) tamamlanmıştır. Ortalama üretim bekleme süresi 0,000 ms, tüketim bekleme süresi 0,003 ms ve ortalama bloke süresi 0,006 ms (toplam 337,131 ms) olarak kaydedilmiştir. Yüksek eşzamanlılık nedeniyle R0 kaynağındaki çekişme 5.161’e (maks. 5 bekleyen) yükselmiş, CPU kullanımı %2,15 olmuş ve kilitlenme gözlenmemiştir.
+- *Deney 3 – Zıt Kilit Sırası ve Kilitlenme:* Hibrit iş parçacıklarında kilit alma sırasının değiştirildiği bu senaryoda (kilit sırası bayrağı sıfır olanlar A → B, ters sıra işaretli olanlar B → A sırasıyla kilit ister) 60,030 saniye içinde yalnızca 3 üretim ve 0 tüketim yapılabilmiştir. Simülasyonun başında *T5 → R1 → T6 → R0 → T5* kapalı döngüsü oluşmuş ve izleme modülü *1 benzersiz kilitlenme* (0,999 olay/dk) raporlamıştır. 100 ms periyotlu taramalarda aynı döngü 599 kez görülmüş, kanonik imza tekilleştirmesiyle tekil olay olarak sayılmıştır; ek olarak 5.346 uzun süreli bloke uyarısı üretilmiştir. Kaynak çekişmesi R0’da 5 (maks. 5 bekleyen) ve R1’de 4 (maks. 4 bekleyen) olarak ölçülmüş, CPU kullanımı %0,18 olmuştur. Süre dolduğunda kapanış bayrağı ve zaman dilimli kilitlerin serbest kalması sayesinde tüm iş parçacıkları standart bekleme ile asılı kalmadan temiz biçimde sonlanmıştır.
+- *Deney 4 – Üretici Darboğazı:* Yavaş üretici (50 ms) ve hızlı tüketici (10 ms) dengesizliğinde 60,036 saniyede 4.780 üretim ve 4.780 tüketim eşit sayıda gerçekleşmiştir (79,62 işlem/sn). Üreticiler hiç beklemezken (0,000 ms) tüketicilerin ortalama bekleme süresi 115,208 ms olarak ölçülmüştür. Ortalama bloke süresi 0,014 ms (toplam 66,202 ms), R0 çekişmesi 570 (maks. 13 bekleyen) ve CPU kullanımı %0,66 düzeyindedir; kilitlenme oluşmamıştır.
+- *Deney 5 – Döngüsel Bağımlılık ve Hibrit Akış:* Hibrit iş parçacıklarının iki tampon arasında döngüsel veri aktardığı (A → B ve B → A) bu senaryoda 60,002 saniyede 3.550 üretim ve 3.550 tüketim gerçekleşmiştir (59,16 işlem/sn). Ortalama tüketim bekleme süresi 158,408 ms ile beş deney içindeki en yüksek değeri almış, ortalama bloke süresi 0,009 ms (toplam 33,028 ms) ve CPU kullanımı %0,39 olmuştur. Kaynak R0’da 56 (maks. 6 bekleyen), R1’de 6 (maks. 7 bekleyen) çekişme gözlenmiştir; tüm iş parçacıkları aynı anda tek tampon kilidi tutma disipliniyle çalıştığından döngüsel topolojiye rağmen kilitlenme sayısı 0 kalmıştır.
 
 // ============================================================================
 // f. PERFORMANS DEĞERLENDİRMESİ
 // ============================================================================
 = Performans Değerlendirmesi
 
-Beş deneyin tamamlanmasıyla elde edilecek ham metrik kayıtları aşağıdaki özet tabloya aktarılacak ve karşılaştırmalı grafiklerle değerlendirilecektir.
+Beş deneyin nihai ölçüm kayıtlarından elde edilen nicel özet aşağıda sunulmuştur:
 
-#v(0.2em)
-#academic-table(
-  columns: (1.25fr, 0.72fr, 0.72fr, 0.76fr, 0.76fr, 0.68fr, 0.88fr, 0.56fr),
-  align: (left, center, center, center, center, center, center, center),
-  headers: (
-    [Deney],
-    [Üretim Hızı (işl./sn)],
-    [Tüketim Hızı (işl./sn)],
-    [Ort. Üret. Bekl. (ms)],
-    [Ort. Tük. Bekl. (ms)],
-    [Ort. Bloke (ms)],
-    [Kilitlenme (adet / olay·dk⁻¹)],
-    [CPU (%)],
-  ),
-  rows: (
-    ([Deney 1: Düşük Yük], [—], [—], [—], [—], [—], [—], [—]),
-    ([Deney 2: Yüksek Yük], [—], [—], [—], [—], [—], [—], [—]),
-    ([Deney 3: Kilitlenme], [—], [—], [—], [—], [—], [—], [—]),
-    ([Deney 4: Darboğaz], [—], [—], [—], [—], [—], [—], [—]),
-    ([Deney 5: Döngüsel Bağımlılık], [—], [—], [—], [—], [—], [—], [—]),
-  ),
-)
-#v(0.4em)
+#v(0.15em)
+#block(breakable: false)[
+  #set text(font: "Liberation Sans", size: 7.45pt, fill: text-body)
+  #set par(justify: false, leading: 0.35em)
+  #table(
+    columns: (1.28fr, 0.58fr, 0.58fr, 0.58fr, 0.72fr, 0.72fr, 0.6fr, 0.68fr, 0.56fr, 0.52fr),
+    align: (left, center, center, center, center, center, center, center, center, center),
+    inset: (x: 3.4pt, y: 3.4pt),
+    stroke: (x, y) => (
+      top: if y == 0 { 1.1pt + accent } else { 0.5pt + border-color },
+      bottom: if y == 0 { 0.9pt + accent } else { 0.5pt + border-color },
+      left: 0.4pt + border-color,
+      right: 0.4pt + border-color,
+    ),
+    fill: (x, y) => if y == 0 {
+      accent-light
+    } else if calc.even(y) {
+      rgb("#F8FAFC")
+    } else {
+      white
+    },
+    table.header(
+      text(fill: primary, weight: "bold")[Deney],
+      text(fill: primary, weight: "bold")[Süre (sn)],
+      text(fill: primary, weight: "bold")[Üretim],
+      text(fill: primary, weight: "bold")[Tüketim],
+      text(fill: primary, weight: "bold")[Top. Hız (işl./sn)],
+      text(fill: primary, weight: "bold")[Ort. Tük. Bekl. (ms)],
+      text(fill: primary, weight: "bold")[Ort. Bloke (ms)],
+      text(fill: primary, weight: "bold")[Top. Bloke (ms)],
+      text(fill: primary, weight: "bold")[Kilitl.],
+      text(fill: primary, weight: "bold")[CPU (%)],
+    ),
+    [Deney 1: Düşük Yük], [60,010], [11.772], [11.770], [392,30], [0,008], [0,020], [231,622], [0], [0,96],
+    [Deney 2: Yüksek Yük], [60,011], [59.289], [59.287], [1.975,92], [0,003], [0,006], [337,131], [0], [2,15],
+    [Deney 3: Kilitlenme], [60,030], [3], [0], [0,05], [0,000], [0,000], [0,000], [1], [0,18],
+    [Deney 4: Darboğaz], [60,036], [4.780], [4.780], [159,24], [115,208], [0,014], [66,202], [0], [0,66],
+    [Deney 5: Döngüsel], [60,002], [3.550], [3.550], [118,33], [158,408], [0,009], [33,028], [0], [0,39],
+  )
+]
+#v(0.3em)
 
-#v(0.25em)
 #grid(
   columns: (1fr, 1fr),
   column-gutter: 8pt,
-  row-gutter: 8pt,
-  chart-placeholder(
-    "Şekil f.1 (Yer Tutucu): İşlem Hızı",
-    "Üretim, tüketim ve toplam işlem hızı (işl./sn) grafiği buraya eklenecektir.",
+  row-gutter: 6pt,
+  figure(
+    image("figures/exp_throughput.png", width: 100%),
+    supplement: [Şekil],
+    numbering: _ => "f.1",
+    caption: [Deneylere göre üretim, tüketim ve toplam işlem hızı (işl./sn).],
   ),
-  chart-placeholder(
-    "Şekil f.2 (Yer Tutucu): Bekleme ve Bloke Süreleri",
-    "Ortalama bekleme ve bloke süreleri (ms) grafiği buraya eklenecektir.",
+  figure(
+    image("figures/exp_wait_block.png", width: 100%),
+    supplement: [Şekil],
+    numbering: _ => "f.2",
+    caption: [Deneylere göre ortalama bekleme ve bloke olma süreleri (ms).],
   ),
-  chart-placeholder(
-    "Şekil f.3 (Yer Tutucu): Kilitlenme Sayısı ve Sıklığı",
-    "Toplam kilitlenme sayısı ve olay/dk sıklık grafiği buraya eklenecektir.",
+  figure(
+    image("figures/exp_deadlocks.png", width: 100%),
+    supplement: [Şekil],
+    numbering: _ => "f.3",
+    caption: [Deneylere göre kilitlenme sayısı ve sıklığı (olay/dk).],
   ),
-  chart-placeholder(
-    "Şekil f.4 (Yer Tutucu): CPU Süresi ve Kullanım Yüzdesi",
-    "Kullanıcı/sistem CPU süresi ve yaklaşık kullanım (%) grafiği buraya eklenecektir.",
+  figure(
+    image("figures/exp_cpu.png", width: 100%),
+    supplement: [Şekil],
+    numbering: _ => "f.4",
+    caption: [Deneylere göre kullanıcı/sistem CPU süresi ve kullanım yüzdesi (%).],
   ),
 )
+#v(0.25em)
 
-// Faz 3/4 gerçek grafikler hazır olduğunda yukarıdaki yer tutucu grid yerine açılacak 2x2 yapı:
-// #grid(
-//   columns: (1fr, 1fr),
-//   column-gutter: 8pt,
-//   row-gutter: 8pt,
-//   figure(
-//     image("figures/exp_throughput.png", width: 100%),
-//     supplement: [Şekil],
-//     numbering: _ => "f.1",
-//     caption: [Deneylere göre üretim, tüketim ve toplam işlem hızı (işl./sn).],
-//   ),
-//   figure(
-//     image("figures/exp_wait_block.png", width: 100%),
-//     supplement: [Şekil],
-//     numbering: _ => "f.2",
-//     caption: [Deneylere göre ortalama bekleme ve bloke olma süreleri (ms).],
-//   ),
-//   figure(
-//     image("figures/exp_deadlocks.png", width: 100%),
-//     supplement: [Şekil],
-//     numbering: _ => "f.3",
-//     caption: [Deneylere göre kilitlenme sayısı ve sıklığı (olay/dk).],
-//   ),
-//   figure(
-//     image("figures/exp_cpu.png", width: 100%),
-//     supplement: [Şekil],
-//     numbering: _ => "f.4",
-//     caption: [Deneylere göre kullanıcı/sistem CPU süresi ve kullanım yüzdesi (%).],
-//   ),
-// )
+*Ölçeklenme ve CPU Verimliliği (Deney 1 → Deney 2):* İş parçacığı sayısının ve tampon kapasitesinin artırılmasıyla toplam işlem hızı 392,30 işlem/sn’den 1.975,92 işlem/sn’ye (yaklaşık *5,04 kat*) yükselmiştir (Şekil f.1). Buna karşın CPU kullanımının yalnızca %0,96’dan %2,15’e çıkması (Şekil f.4), bekleme sürelerinin koşul değişkenleriyle meşgul bekleme olmadan yönetildiğini göstermektedir.
+
+*Kilitlenme Etkisi (Deney 3):* Zıt kilit sırası nedeniyle simülasyonun ilk saniyelerinde oluşan *T5 → R1 → T6 → R0 → T5* döngüsü tüm akışı durdurmuş, işlem hacmini 3 üretim ve 0 tüketime düşürmüştür (Şekil f.3). 599 tarama tespitine rağmen kanonik imza tekilleştirmesiyle tekil kilitlenme sayısının *1* olarak kaydedilmesi, izleme modülünün yanlış şişmeyi önlediğini kanıtlar; CPU kullanımının %0,18’de kalması da iş parçacıklarının neredeyse tamamen blokeli beklediğini doğrular.
+
+*Üretici Darboğazı ve Little Yasası Uyumu (Deney 4):* 4 üretici (50 ms) ile saniyede yaklaşık 80 öğe üretilirken (ölçülen 79,62 işlem/sn), 10 tüketici aynı hızı paylaşmak zorunda kalmıştır. Little yasası gereği tüketici başına ortalama döngü süresi 10 / 79,62 ≈ 125,6 ms olup 10 ms’lik işlem süresi düşülünce beklenen bekleme süresi yaklaşık 115,6 ms’dir; ölçülen *115,208 ms* değeri teorik beklentiyle yüksek uyum göstermektedir (Şekil f.2).
+
+*Döngüsel Topolojide Rol Bazlı Bekleme Farkı (Deney 5):* İş parçacığı bazlı dağılımda B tamponunu tüketen 6 hibrit iş parçacığının (T4–T9) ortalama *294,69 ms* (293,92–295,46 ms aralığında, her biri 196–197 işlem) beklediği, buna karşılık A tamponunu tüketen 2 hibritin (T2–T3: 91,52–91,70 ms) ve 2 salt tüketicinin (T10–T11: 90,02–90,03 ms) belirgin biçimde daha kısa beklediği (her biri 588–598 işlem) görülmüştür. Bunun nedeni, B tamponunun yalnızca iki hibrit iş parçacığı tarafından beslenirken altı hibrit iş parçacığı tarafından tüketilmesidir. Dolaşımlı veri akışına rağmen aynı anda iki kilidi birden tutmayan tek kilit disiplini sayesinde döngüsel bekleme koşulu oluşmamış ve kilitlenme sayısı 0 kalmıştır.
 
 // ============================================================================
 // g. SONUÇ
 // ============================================================================
 = Sonuç
 
-#placeholder("Deney sonuçları sonrası KİŞİ 3 (Burak) tarafından tamamlanacak")[
-  Bu bölümde beş deneyden elde edilen nicel bulgular, senkronizasyon doğruluğu, kilitlenme tespit başarımı, gözlenen sınırlılıklar ve gelecek iyileştirme önerileri özetlenecektir.
-]
+Bu çalışmada POSIX iş parçacıkları, karşılıklı dışlama kilitleri ve koşul değişkenleri ile meşgul bekleme içermeyen, modüler ve izlenebilir bir sınırlı tamponlu üretici-tüketici sistemi geliştirilmiştir. Tasarlanan Bekleme Grafiği tabanlı kilitlenme izleyici; üç renkli iteratif DFS, kanonik imza tekilleştirmesi ve 500 ms eşikli bloke tespitiyle hem yapay kilitlenmeleri hem de uzun süreli tıkanmaları çalışma zamanında görünür kılmıştır.
+
+Beş adet 60 saniyelik deney sonucunda sistemin dengeli ve yüksek yük altında (Deney 1 ve Deney 2) kilitlenme olmadan yüksek ölçeklenme ve düşük CPU tüketimi (%0,96–%2,15) sağladığı; üretici darboğazında (Deney 4) ve döngüsel hibrit akışta (Deney 5) teorik bekleme beklentileriyle tutarlı davrandığı doğrulanmıştır. Zıt kilit sırasının uygulandığı Deney 3’te ise tekil döngü (*T5 → R1 → T6 → R0 → T5*) anında yakalanmış, 599 tarama tekrarı tekil olay olarak sayılmış ve zaman dilimli kilit yaklaşımı sayesinde program süre sonunda asılı kalmadan temiz biçimde sonlanmıştır. Birim testlerinde elde edilen bellek hatasız ve veri yarışsız doğrulama sonuçları, doğruluk ile başarım arasında dengeli bir tasarım kurulduğunu göstermektedir.
+
+İlerleyen çalışmalarda sistem şu yönlerden geliştirilebilir: *(i)* birden fazla tampon kilidi gerektiren işlemlerde küresel artan kimlik sırasının zorunlu kılınarak kilitlenmenin önlenmesi, *(ii)* tespit edilen kilitlenmelerde yalnızca raporlama yapmak yerine geri alma veya kurban seçimi temelli otomatik kurtarma politikalarının eklenmesi ve *(iii)* sabit periyotlu taramanın yaratacağı ek yükü azaltmak için yalnızca bekleme kenarı değişimlerinde tetiklenen olay tabanlı izlemeye geçilmesi.

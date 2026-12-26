@@ -72,7 +72,7 @@ def _load_metrics(csv_path: str) -> list[dict]:
                 consumed = int(float(raw["consumed"]))
                 tp_prod = float(raw["throughput_prod_s"])
                 tp_cons = float(raw["throughput_cons_s"])
-                tp_total = (produced + consumed) / elapsed if elapsed > 0.0 else (tp_prod + tp_cons)
+                tp_total = tp_prod + tp_cons
                 rows.append(
                     {
                         "experiment": raw["experiment"].strip(),
@@ -266,9 +266,9 @@ def _plot_cpu(rows: list[dict], outdir: str) -> str:
     ax1.set_ylabel("CPU Süresi (sn)", fontsize=10.5, color="#1E293B", labelpad=7)
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels, fontsize=9.3, rotation=15 if len(labels) > 5 else 0)
-    _apply_ylim(ax1, cpu_user + cpu_sys)
+    _apply_ylim(ax1, cpu_user + cpu_sys, factor=1.22)
     _style_axes(ax1)
-    ax1.legend(frameon=True, facecolor="#F8FAFC", edgecolor="#CBD5E1", fontsize=9.0, loc="upper left")
+    ax1.legend(frameon=True, facecolor="#F8FAFC", edgecolor="#CBD5E1", fontsize=9.0, loc="upper right")
 
     b3 = ax2.bar(x, cpu_pct, width=0.55, color="#00838F", edgecolor="#006064", linewidth=0.7)
     _annotate_bars(ax2, b3, "{:.1f}%", fontsize=8.6)
