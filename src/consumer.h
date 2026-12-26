@@ -9,6 +9,7 @@
 typedef struct {
     const Config *cfg;  /* Salt-okunur simülasyon yapılandırması */
     int thread_idx;     /* cfg->threads dizisindeki ilgili thread indeksi */
+    int *stop_flag;     /* Atomik durdurma bayrağı (opsiyonel, NULL olabilir) */
 } ConsumerArgs;
 
 /**
