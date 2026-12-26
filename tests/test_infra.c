@@ -2,7 +2,7 @@
  * Altyapı modülleri (config, buffer, logger) için bağımsız testler.
  *
  * Proje kökünden derleme ve çalıştırma:
- *   gcc -Wall -Wextra -pthread -Icommon -Isrc tests/test_infra.c common/utils.c \
+ *   gcc -Wall -Wextra -pthread -Isrc/common -Isrc tests/test_infra.c src/common/utils.c \
  *       src/buffer.c src/config.c src/logger.c src/deadlock.c src/metrics.c \
  *       -o /tmp/test_infra && LOG_LOCKS=0 /tmp/test_infra > /dev/null
  *

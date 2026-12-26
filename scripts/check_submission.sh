@@ -100,7 +100,7 @@ fi
 # 3. Zorunlu dosya varlığı özeti
 echo ""
 echo "--- 3. Zorunlu Dosya Varlığı Özeti ---"
-for f in Makefile README.md common/utils.c common/utils.h; do
+for f in Makefile README.md src/common/utils.c src/common/utils.h; do
     if [[ -f "$f" ]]; then
         mark_ok "Dosya mevcut: ${f}"
     else
@@ -149,12 +149,12 @@ fi
 # 4. sem_t kullanım kontrolü (ikili dosyalar hariç)
 echo ""
 echo "--- 4. sem_t Kullanım Kontrolü ---"
-sem_hits="$(grep -rnI "sem_t" src/ common/ 2>/dev/null || true)"
+sem_hits="$(grep -rnI "sem_t" src/ 2>/dev/null || true)"
 if [[ -z "$sem_hits" ]]; then
-    mark_ok "src/ ve common/ içinde sem_t eşleşmesi yok (0 eşleşme)."
+    mark_ok "src/ (src/common/ dahil) içinde sem_t eşleşmesi yok (0 eşleşme)."
 else
     sem_count="$(printf '%s\n' "$sem_hits" | wc -l)"
-    mark_warn "src/ veya common/ içinde sem_t eşleşmesi bulundu (${sem_count} satır):"
+    mark_warn "src/ (src/common/ dahil) içinde sem_t eşleşmesi bulundu (${sem_count} satır):"
     printf '%s\n' "$sem_hits" | sed 's/^/    /'
 fi
 

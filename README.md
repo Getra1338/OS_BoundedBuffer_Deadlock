@@ -17,10 +17,10 @@ Sakarya Üniversitesi Bilgisayar Mühendisliği Bölümü — 2026–2027 Güz D
 
 ```text
 .
-├── common/
-│   ├── utils.c                 # sleep_ms ve CLOCK_MONOTONIC tabanlı now_ms
-│   └── utils.h                 # Buffer, ThreadSpec, Config veri yapıları
 ├── src/
+│   ├── common/
+│   │   ├── utils.c             # sleep_ms ve CLOCK_MONOTONIC tabanlı now_ms
+│   │   └── utils.h             # Buffer, ThreadSpec, Config veri yapıları
 │   ├── buffer.c / buffer.h     # Sınırlı dairesel tampon, kilit ve kapanış yönetimi
 │   ├── config.c / config.h     # Üç geçişli .cfg ayrıştırıcısı (TERS: desteği dahil)
 │   ├── logger.c / logger.h     # Zaman damgalı thread-safe konsol/dosya loglayıcı
