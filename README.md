@@ -27,17 +27,22 @@
 
 ## Derleme ve Çalıştırma
 
-```bash
-# Temiz derleme
-make clean && make
+Proje kök dizininde aşağıdaki komutu çalıştırarak uygulamayı derleyebilirsiniz:
 
-# Çalıştırma (Faz 1+ itibarıyla yapılandırma dosyasıyla)
-./app configs/<dosya>.cfg
+    make
 
-# Derleme artıklarını temizleme
-make clean
-```
+### Çalıştırma
 
+    ./app <config_dosyasi> [log_dosyasi] [csv_dosyasi]
+
+### Deney Senaryoları
+
+    ./app configs/deney1.cfg logs/deney1.log logs/deney1.csv
+    ./app configs/deney2.cfg logs/deney2.log logs/deney2.csv
+    ./app configs/deney3.cfg logs/deney3.log logs/deney3.csv
+    ./app configs/deney4.cfg logs/deney4.log logs/deney4.csv
+    ./app configs/deney5.cfg logs/deney5.log logs/deney5.csv
+    
 ## Grup Üyeleri
 
 | Rol | Ad Soyad | Öğrenci No | GitHub |
