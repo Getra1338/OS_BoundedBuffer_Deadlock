@@ -59,6 +59,10 @@ Kaynak çekişmesi analizi ise talep ve edinme kancaları üzerinden gerçek zam
 
 İzleyici durdurulduğunda tüm bu veriler kaynak bazlı bir özet raporda tek seferlik olarak sunulur.
 
+![Bekleme Grafiği (WFG) ve Kaynak Çekişmesi Şeması](figures/wfg_cycle_diagram.png)
+
+*Şekil d.1: Sol panelde iki iş parçacığı ile iki kaynak arasındaki kapalı döngüsel bekleme (kilitlenme) ilişkisi, sağ panelde ise döngü oluşturmayan ancak kaynak çekişmesini ve uzun süreli bloke uyarısını tetikleyen çoklu bekleme durumu karşılaştırmalı olarak gösterilmektedir.*
+
 ## d.5. İzleyicinin Güvenliği ve Sınırlılıkları
 
 İzleme modülünün kendisinin yarış durumu veya kendi kendine kilitlenme üretmemesi için katı bir **iki katmanlı kilit hiyerarşisi** benimsenmiştir: üst katmanda yaşam döngüsü kilidi, alt katmanda çizge durumu kilidi yer alır. Her iki kilit statik olarak başlatılır ve bilinçli olarak hiç yok edilmez; böylece başlatma öncesi veya temizleme sonrası gelen beklenmedik çağrılar bile bellek güvenliğini bozmadan etkisiz olarak geri döner.
