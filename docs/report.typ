@@ -1,4 +1,4 @@
-// Sakarya Üniversitesi — Bilgisayar Mühendisliği Bölümü
+// Sakarya Üniversitesi — Siber Güvenlik Mühendisliği Bölümü
 // 2026–2027 Güz Dönemi İşletim Sistemleri Dersi Dönem Projesi Teknik Raporu
 // Faz 3 grafik hedefleri (yorum): figures/exp_throughput.png, figures/exp_wait_block.png,
 //                                 figures/exp_deadlocks.png, figures/exp_cpu.png
@@ -166,7 +166,7 @@
   ]
   #v(0.35em)
   #text(font: "Liberation Sans", size: 13pt, weight: "semibold", fill: accent)[
-    Bilgisayar Mühendisliği Bölümü
+    Siber Güvenlik Mühendisliği Bölümü
   ]
   #v(0.9cm)
   #text(font: "Liberation Sans", size: 11.5pt, fill: text-muted)[
