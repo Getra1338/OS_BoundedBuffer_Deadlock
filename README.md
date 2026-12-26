@@ -52,6 +52,17 @@ Sakarya Üniversitesi Bilgisayar Mühendisliği Bölümü — 2026–2027 Güz D
 └── README.md
 ```
 
+## C Dışı Dosyaların Amacı
+
+Uygulamanın tüm çekirdek işlevselliği (iş parçacıkları, senkronizasyon, sınırlı tampon, yapılandırma ayrıştırıcı, kilitlenme tespiti, metrik toplama ve CSV dışa aktarımı) tamamen **C dilinde** (`src/` ve `src/common/`) geliştirilmiştir; proje aşağıdaki yardımcı betikler olmadan da tek başına derlenip çalışır:
+
+- `scripts/run_experiments.sh`: Beş deney senaryosunu zaman aşımı korumasıyla (75 sn) sırayla çalıştırmak, terminal çıktılarını `logs/deney*.txt` dosyalarına kaydetmek ve ardından grafik üretimini tetiklemek için kullanılan yardımcı otomasyon betiğidir.
+- `scripts/plot_experiments.py`: C uygulamasının ürettiği `logs/metrics.csv` verilerinden rapordaki 4 performans grafiğini (`docs/figures/exp_*.png`) çizmek için kullanılmıştır.
+- `scripts/plot_wfg_diagram.py`: Rapordaki Bekleme Grafiği (WFG) ve kaynak çekişmesi şemasını (`docs/figures/wfg_cycle_diagram.png`) üretmek için kullanılmıştır.
+- `scripts/check_submission.sh`: Teslim öncesinde Git katkılarını, raporun sayfa ve kod-yasağı kurallarını, zorunlu dosyaları ve `sem_t` kullanımını salt okunur denetleyen kontrol betiğidir.
+- `docs/report.typ` ve `docs/figures/`: Teknik raporun (`docs/REPORT.pdf`) derlendiği kaynak belge ve diyagram/grafik görselleridir.
+- `configs/deney1.cfg` .. `configs/deney5.cfg`: C uygulamasının çalıştırdığı beş deneyin düz metin yapılandırma girdi dosyalarıdır.
+
 ## Derleme, Çalıştırma ve Testler
 
 ```bash
