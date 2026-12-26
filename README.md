@@ -1,0 +1,47 @@
+# OS_BoundedBuffer_Deadlock
+
+İşletim Sistemleri dersi dönem projesi kapsamında C ve POSIX `pthread` kullanılarak geliştirilen **Sınırlı Tampon (Bounded Buffer)** ve **Deadlock Tespiti** simülasyon projesi.
+
+> **Senkronizasyon Kısıtı:** Projede yalnızca `pthread_mutex_t` ve `pthread_cond_t` kullanılır (`sem_t` kullanılmaz).
+
+## Proje Amacı
+
+- Birden fazla sınırlı dairesel tampon (`A`, `B`, ...) üzerinde üretici, tüketici ve hibrit thread'lerle güvenli eşzamanlılık sağlamak.
+- Kaynak tahsis/bekleme çizgesi (Wait-For Graph) ile deadlock durumlarını periyodik olarak izlemek ve tespit etmek (özellikle zıt kilit sırası senaryolarında).
+- Üretim/tüketim bekleme süreleri, bloklanma süreleri ve deadlock olaylarını ölçüp özet ve CSV formatında raporlamak.
+
+## Dizin Yapısı
+
+```text
+.
+├── common/      # Ortak veri yapıları ve yardımcı fonksiyonlar (utils.h / utils.c)
+├── src/         # Çekirdek modüller (buffer, deadlock, metrics, config, logger, producer, consumer, main)
+├── configs/     # Deney yapılandırma dosyaları (.cfg)
+├── docs/        # Rapor ve proje dokümantasyonu (ileride docs/REPORT.pdf)
+├── logs/        # Çalışma zamanı log ve geçici çıktıları
+├── tests/       # Birim ve entegrasyon testleri
+├── scripts/     # Deney çalıştırma ve analiz betikleri
+├── Makefile     # Derleme kuralları
+└── README.md
+```
+
+## Derleme ve Çalıştırma
+
+```bash
+# Temiz derleme
+make clean && make
+
+# Çalıştırma (Faz 1+ itibarıyla yapılandırma dosyasıyla)
+./app configs/<dosya>.cfg
+
+# Derleme artıklarını temizleme
+make clean
+```
+
+## Grup Üyeleri
+
+| Rol | Ad Soyad | Öğrenci No | GitHub |
+| --- | --- | --- | --- |
+| Kişi 1 | [KİŞİ 1 - Bekleniyor] | - | - |
+| Kişi 2 | [KİŞİ 2 - Bekleniyor] | - | - |
+| Kişi 3 (Grup Temsilcisi) | Burak Erdağ | B215208006 | [Getra1338](https://github.com/Getra1338) |
