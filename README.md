@@ -44,4 +44,4 @@ make clean
 | --- | --- | --- | --- |
 | Kişi 1 | Zeynep Gönül Turhan | B251208017 | [gonulturhan-cyber](https://github.com/gonulturhan-cyber) |
 | Kişi 2 | Zehra Sancaklı | B251208014 | [zehrasancakl](https://github.com/zehrasancakl) |
-| Kişi 3 (Grup Temsilcisi) | Burak Erdağ | B215208006 | [Getra1338](https://github.com/Getra1338) |
+| Kişi 3 (Grup Temsilcisi) | Burak Erdağ | B251208006 | [Getra1338](https://github.com/Getra1338) |
