@@ -300,7 +300,12 @@ static int dl_detect_cycles_locked(CycleSig *out_cycles, int max_cycles) {
  * Verilen milisaniye sonrası için koşul değişkeni zaman aşımı zamanını hesaplar.
  */
 static void dl_calc_abstime(int interval_ms, struct timespec *out_ts) {
+#ifdef CLOCK_MONOTONIC
     clockid_t clk = dl_cond_uses_monotonic ? CLOCK_MONOTONIC : CLOCK_REALTIME;
+#else
+    clockid_t clk = CLOCK_REALTIME;
+    (void)dl_cond_uses_monotonic;
+#endif
 
     clock_gettime(clk, out_ts);
     out_ts->tv_sec += interval_ms / 1000;
@@ -569,9 +574,7 @@ static void dl_destroy_locked(void) {
  * Kaynak tahsis/bekleme çizgesi ve deadlock izleme modülünü başlatır.
  */
 int dl_init(int num_threads, int num_resources) {
-    pthread_condattr_t cond_attr;
     int i;
-    int rc;
 
     if (num_threads <= 0 || num_resources <= 0) {
         return -1;
@@ -614,17 +617,26 @@ int dl_init(int num_threads, int num_resources) {
         return -1;
     }
 
-    /* Mümkünse CLOCK_MONOTONIC tabanlı koşul değişkeni oluştur. */
+    /*
+     * Mümkünse CLOCK_MONOTONIC tabanlı koşul değişkeni oluştur.
+     * macOS (Darwin) pthread_condattr_setclock işlevini desteklemediği için
+     * __APPLE__ altında varsayılan CLOCK_REALTIME saati kullanılır.
+     */
     dl_cond_uses_monotonic = 0;
-    rc = pthread_condattr_init(&cond_attr);
-    if (rc == 0) {
-        if (pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC) == 0 &&
-            pthread_cond_init(&dl_stop_cond, &cond_attr) == 0) {
-            dl_cond_initialized = 1;
-            dl_cond_uses_monotonic = 1;
+#if !defined(__APPLE__) && defined(CLOCK_MONOTONIC)
+    {
+        pthread_condattr_t cond_attr;
+        int rc = pthread_condattr_init(&cond_attr);
+        if (rc == 0) {
+            if (pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC) == 0 &&
+                pthread_cond_init(&dl_stop_cond, &cond_attr) == 0) {
+                dl_cond_initialized = 1;
+                dl_cond_uses_monotonic = 1;
+            }
+            pthread_condattr_destroy(&cond_attr);
         }
-        pthread_condattr_destroy(&cond_attr);
     }
+#endif
     if (!dl_cond_initialized) {
         if (pthread_cond_init(&dl_stop_cond, NULL) == 0) {
             dl_cond_initialized = 1;
