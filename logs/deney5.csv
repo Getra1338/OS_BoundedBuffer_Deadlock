@@ -1,0 +1,2 @@
+experiment,elapsed_sec,produced,consumed,throughput_prod_s,throughput_cons_s,avg_prod_wait_ms,avg_cons_wait_ms,avg_block_ms,total_block_ms,deadlocks,deadlocks_per_min,cpu_user_s,cpu_sys_s,cpu_pct
+configs/deney5.cfg,60.047,3534,3534,58.854,58.854,0.000,158.105,0.411,1454.063,0,0.000,0.407191,1.130555,2.56
