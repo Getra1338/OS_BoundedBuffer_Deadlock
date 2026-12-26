@@ -1,6 +1,6 @@
 # OS_BoundedBuffer_Deadlock
 
-Sakarya Üniversitesi Bilgisayar Mühendisliği Bölümü — 2026–2027 Güz Dönemi İşletim Sistemleri dersi dönem projesi kapsamında C ve POSIX `pthread` kullanılarak geliştirilen **Sınırlı Tamponlu (Bounded Buffer) Üretici-Tüketici** ve **Kilitlenme (Deadlock) Tespit** simülasyonu.
+Sakarya Üniversitesi Siber Güvenlik Mühendisliği Bölümü — 2026–2027 Güz Dönemi İşletim Sistemleri dersi dönem projesi kapsamında C ve POSIX `pthread` kullanılarak geliştirilen **Sınırlı Tamponlu (Bounded Buffer) Üretici-Tüketici** ve **Kilitlenme (Deadlock) Tespit** simülasyonu.
 
 - **Teknik Rapor:** [docs/REPORT.pdf](docs/REPORT.pdf) (8 sayfa, A4, Typst kaynağı: [docs/report.typ](docs/report.typ))
 - **Deney Metrikleri (CSV):** [logs/metrics.csv](logs/metrics.csv)
