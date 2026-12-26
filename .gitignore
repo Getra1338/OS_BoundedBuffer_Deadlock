@@ -3,3 +3,4 @@ build/
 app
 logs/*.tmp
 docs/Isletim_Sistemleri_2026_Donem_Projesi.pdf
+tests/test_deadlock
