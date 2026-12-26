@@ -365,10 +365,17 @@ restore_stdout:
     if (captured != NULL) {
         int has_t1 = (strstr(captured, "Bloke thread: T1, kaynak R0") != NULL);
         int has_t2 = (strstr(captured, "Bloke thread: T2, kaynak R0") != NULL);
-        int has_contention = (strstr(captured, "R0 -> cekisme: 2, maks. eszamanli bekleyen: 2") != NULL);
-        pass = (row.deadlocks == 0 && has_t1 && has_t2 && has_contention);
+        int r0_contention = -1;
+        int r0_max_waiters = -1;
+        const char *r0_line = strstr(captured, "R0 -> cekisme:");
+        if (r0_line != NULL) {
+            sscanf(r0_line, "R0 -> cekisme: %d, maks. eszamanli bekleyen: %d",
+                   &r0_contention, &r0_max_waiters);
+        }
+        pass = (row.deadlocks == 0 && has_t1 && has_t2 &&
+                r0_contention == 2 && r0_max_waiters == 2);
         printf("[Senaryo 4] deadlocks=%ld, T1_bloke=%d, T2_bloke=%d, R0_cekisme=%d\n",
-               row.deadlocks, has_t1, has_t2, has_contention);
+               row.deadlocks, has_t1, has_t2, r0_contention);
     }
 
 done:
@@ -470,9 +477,294 @@ done:
     return pass;
 }
 
+/* --- Senaryo 6: Tek taramada çoklu bağımsız (düğüm-ayrık) döngü --- */
+static int test_scenario_6_multi_disjoint_cycles(void) {
+    const char *csv = "/tmp/test_dl_s6.csv";
+    const char *cap_path = "/tmp/test_dl_s6_stdout.tmp";
+    CsvRow row;
+    int saved_stdout = -1;
+    int cap_fd = -1;
+    char *captured = NULL;
+    long cap_len = 0;
+    FILE *fp;
+    int pass = 0;
+
+    printf("\n[Senaryo 6] Coklu bagimsiz dongu tespiti (T0<->T1 ve T2<->T3)...\n");
+    fflush(stdout);
+    remove(csv);
+    remove(cap_path);
+
+    if (metrics_init(4) != 0 || dl_init(4, 4) != 0) {
+        goto done;
+    }
+
+    saved_stdout = dup(STDOUT_FILENO);
+    cap_fd = open(cap_path, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    if (saved_stdout < 0 || cap_fd < 0) {
+        goto done;
+    }
+    dup2(cap_fd, STDOUT_FILENO);
+    close(cap_fd);
+    cap_fd = -1;
+
+    /* 1. döngü: T0(R0->R1), T1(R1->R0) */
+    dl_acquire_resource(0, 0);
+    dl_acquire_resource(1, 1);
+    dl_request_resource(0, 1);
+    dl_request_resource(1, 0);
+
+    /* 2. döngü: T2(R2->R3), T3(R3->R2) */
+    dl_acquire_resource(2, 2);
+    dl_acquire_resource(3, 3);
+    dl_request_resource(2, 3);
+    dl_request_resource(3, 2);
+
+    if (dl_start_monitor(50) != 0) {
+        goto restore_stdout;
+    }
+    sleep_ms(260);
+    dl_stop_monitor();
+
+restore_stdout:
+    fflush(stdout);
+    if (saved_stdout >= 0) {
+        dup2(saved_stdout, STDOUT_FILENO);
+        close(saved_stdout);
+        saved_stdout = -1;
+    }
+
+    fp = fopen(cap_path, "r");
+    if (fp) {
+        fseek(fp, 0, SEEK_END);
+        cap_len = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (cap_len > 0) {
+            captured = (char *)malloc((size_t)cap_len + 1);
+            if (captured) {
+                size_t rd = fread(captured, 1, (size_t)cap_len, fp);
+                captured[rd] = '\0';
+                printf("%s", captured);
+                fflush(stdout);
+            }
+        }
+        fclose(fp);
+    }
+
+    if (export_and_read_csv(csv, "s6_multi_cycles", 0.26, 1, 1, &row) != 0) {
+        goto done;
+    }
+
+    if (captured != NULL) {
+        int has_c1 = (strstr(captured, "T0 -> R1 -> T1 -> R0 -> T0") != NULL);
+        int has_c2 = (strstr(captured, "T2 -> R3 -> T3 -> R2 -> T2") != NULL);
+        pass = (row.deadlocks == 2 && has_c1 && has_c2);
+        printf("[Senaryo 6] Olculen deadlock sayisi: %ld (beklenen: 2), dongu1=%d, dongu2=%d\n",
+               row.deadlocks, has_c1, has_c2);
+    }
+
+done:
+    if (cap_fd >= 0) {
+        close(cap_fd);
+    }
+    if (saved_stdout >= 0) {
+        dup2(saved_stdout, STDOUT_FILENO);
+        close(saved_stdout);
+    }
+    free(captured);
+    remove(cap_path);
+    remove(csv);
+    dl_destroy();
+    metrics_destroy();
+    printf("[Senaryo 6] %s\n", pass ? "PASS" : "FAIL");
+    return pass;
+}
+
+/* --- Senaryo 7: Eşzamanlı yaşam döngüsü + CSV başlık yarışı --- */
+#define S7_LC_THREADS  2
+#define S7_LC_ITERS    5
+#define S7_CSV_THREADS 4
+
+typedef struct {
+    pthread_barrier_t *barrier;
+} LifecycleRaceArgs;
+
+static void *lifecycle_race_worker(void *arg) {
+    LifecycleRaceArgs *a = (LifecycleRaceArgs *)arg;
+    int i;
+
+    for (i = 0; i < S7_LC_ITERS; i++) {
+        pthread_barrier_wait(a->barrier);
+        (void)dl_start_monitor(10);
+        pthread_barrier_wait(a->barrier);
+        sleep_ms(15);
+        pthread_barrier_wait(a->barrier);
+        dl_stop_monitor();
+    }
+    return NULL;
+}
+
+typedef struct {
+    int tid;
+    const char *csv_path;
+    pthread_barrier_t *barrier;
+    int rc;
+} CsvRaceArgs;
+
+static void *csv_race_worker(void *arg) {
+    CsvRaceArgs *a = (CsvRaceArgs *)arg;
+    char exp_name[32];
+
+    snprintf(exp_name, sizeof(exp_name), "s7_t%d", a->tid);
+    pthread_barrier_wait(a->barrier);
+    a->rc = metrics_export_csv(a->csv_path, exp_name, 1.0);
+    return NULL;
+}
+
+static int test_scenario_7_lifecycle_and_csv_race(void) {
+    const char *race_csv = "/tmp/test_metrics_race.csv";
+    pthread_t lc_th[S7_LC_THREADS];
+    pthread_barrier_t lc_barrier;
+    LifecycleRaceArgs lc_args;
+    int lc_barrier_init = 0;
+    int lc_pass = 0;
+
+    pthread_t csv_th[S7_CSV_THREADS];
+    pthread_barrier_t csv_barrier;
+    CsvRaceArgs csv_args[S7_CSV_THREADS];
+    int csv_barrier_init = 0;
+    int csv_rc_ok = 1;
+    int header_count = 0;
+    int data_count = 0;
+    int total_lines = 0;
+    int csv_pass = 0;
+    int pass = 0;
+    FILE *fp;
+    char line[512];
+    int i;
+
+    printf("\n[Senaryo 7] Eszamanli yasam dongusu ve CSV baslik yarisi...\n");
+    remove(race_csv);
+
+    /* Bölüm A: 2 thread eşzamanlı dl_start_monitor / dl_stop_monitor + çift dl_destroy. */
+    if (metrics_init(2) != 0 || dl_init(2, 2) != 0) {
+        goto done;
+    }
+    if (pthread_barrier_init(&lc_barrier, NULL, S7_LC_THREADS) != 0) {
+        goto done;
+    }
+    lc_barrier_init = 1;
+    lc_args.barrier = &lc_barrier;
+
+    for (i = 0; i < S7_LC_THREADS; i++) {
+        if (pthread_create(&lc_th[i], NULL, lifecycle_race_worker, &lc_args) != 0) {
+            int j;
+            for (j = 0; j < i; j++) {
+                pthread_join(lc_th[j], NULL);
+            }
+            goto done;
+        }
+    }
+    for (i = 0; i < S7_LC_THREADS; i++) {
+        pthread_join(lc_th[i], NULL);
+    }
+
+    dl_destroy();
+    dl_destroy();
+    lc_pass = (dl_start_monitor(10) < 0);
+    metrics_destroy();
+
+    /* Bölüm B: 4 thread eşzamanlı metrics_export_csv -> tam 1 başlık + 4 veri satırı. */
+    if (metrics_init(S7_CSV_THREADS) != 0) {
+        goto done;
+    }
+    for (i = 0; i < S7_CSV_THREADS; i++) {
+        metrics_record_produce(i, 1.0);
+    }
+
+    if (pthread_barrier_init(&csv_barrier, NULL, S7_CSV_THREADS) != 0) {
+        goto done;
+    }
+    csv_barrier_init = 1;
+
+    for (i = 0; i < S7_CSV_THREADS; i++) {
+        csv_args[i].tid = i;
+        csv_args[i].csv_path = race_csv;
+        csv_args[i].barrier = &csv_barrier;
+        csv_args[i].rc = -1;
+        if (pthread_create(&csv_th[i], NULL, csv_race_worker, &csv_args[i]) != 0) {
+            int j;
+            for (j = 0; j < i; j++) {
+                pthread_join(csv_th[j], NULL);
+            }
+            goto done;
+        }
+    }
+    for (i = 0; i < S7_CSV_THREADS; i++) {
+        pthread_join(csv_th[i], NULL);
+        if (csv_args[i].rc != 0) {
+            csv_rc_ok = 0;
+        }
+    }
+
+    fp = fopen(race_csv, "r");
+    if (fp) {
+        while (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (line[0] == '\0') {
+                continue;
+            }
+            total_lines++;
+            if (strcmp(line, EXPECTED_CSV_HEADER) == 0) {
+                header_count++;
+            } else {
+                CsvRow row;
+                int n = sscanf(line,
+                               "%63[^,],%lf,%ld,%ld,%lf,%lf,%lf,%lf,%lf,%lf,%ld,%lf,%lf,%lf,%lf",
+                               row.experiment,
+                               &row.elapsed_sec,
+                               &row.produced,
+                               &row.consumed,
+                               &row.throughput_prod_s,
+                               &row.throughput_cons_s,
+                               &row.avg_prod_wait_ms,
+                               &row.avg_cons_wait_ms,
+                               &row.avg_block_ms,
+                               &row.total_block_ms,
+                               &row.deadlocks,
+                               &row.deadlocks_per_min,
+                               &row.cpu_user_s,
+                               &row.cpu_sys_s,
+                               &row.cpu_pct);
+                if (n == 15) {
+                    data_count++;
+                }
+            }
+        }
+        fclose(fp);
+    }
+
+    csv_pass = (csv_rc_ok && total_lines == 5 && header_count == 1 && data_count == 4);
+    pass = (lc_pass && csv_pass);
+    printf("[Senaryo 7] lifecycle=%d, csv_rc_ok=%d, total_lines=%d, headers=%d, data_rows=%d\n",
+           lc_pass, csv_rc_ok, total_lines, header_count, data_count);
+
+done:
+    if (lc_barrier_init) {
+        pthread_barrier_destroy(&lc_barrier);
+    }
+    if (csv_barrier_init) {
+        pthread_barrier_destroy(&csv_barrier);
+    }
+    remove(race_csv);
+    dl_destroy();
+    metrics_destroy();
+    printf("[Senaryo 7] %s\n", pass ? "PASS" : "FAIL");
+    return pass;
+}
+
 int main(void) {
     int passed = 0;
-    const int total = 5;
+    const int total = 7;
 
     printf("=== Deadlock ve Metrik Otomatik Test Paketi ===\n");
 
@@ -481,6 +773,8 @@ int main(void) {
     passed += test_scenario_3_normal_no_deadlock();
     passed += test_scenario_4_blocked_and_contention();
     passed += test_scenario_5_metrics_stress();
+    passed += test_scenario_6_multi_disjoint_cycles();
+    passed += test_scenario_7_lifecycle_and_csv_race();
 
     printf("\n=== Sonuc: %d/%d senaryo PASS ===\n", passed, total);
     return (passed == total) ? 0 : 1;

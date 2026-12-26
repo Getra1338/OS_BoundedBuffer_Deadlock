@@ -18,11 +18,17 @@
     "total_block_ms,deadlocks,deadlocks_per_min,cpu_user_s,cpu_sys_s,cpu_pct"
 
 /*
- * Tüm metrik sayaçlarını ve süre toplamlarını koruyan tek dahili kilit.
+ * Tüm metrik sayaçlarını ve süre toplamlarını koruyan dahili kilit.
  * Bilinçli olarak destroy edilmez; init öncesi / destroy sonrası çağrılar
  * yarış durumu olmadan güvenli no-op olarak döner.
  */
 static pthread_mutex_t metrics_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/*
+ * CSV dosya I/O (varlık/boyut kontrolü, başlık ve satır yazma) işlemlerini
+ * serileştiren ayrı kilit; metrics_mutex ile aynı anda tutulmaz.
+ */
+static pthread_mutex_t csv_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static int m_initialized = 0;
 static int m_num_threads = 0;
@@ -366,18 +372,22 @@ int metrics_export_csv(const char *path, const char *exp_name, double elapsed_se
     metrics_compute_snapshot(produced, prod_wait_sum, consumed, cons_wait_sum,
                              block_sum, deadlocks, elapsed_sec, &snap);
 
+    pthread_mutex_lock(&csv_mutex);
+
     if (stat(path, &st) != 0 || st.st_size == 0) {
         need_header = 1;
     }
 
     fp = fopen(path, "a");
     if (!fp) {
+        pthread_mutex_unlock(&csv_mutex);
         return -1;
     }
 
     if (need_header) {
         if (fprintf(fp, "%s\n", METRICS_CSV_HEADER) < 0) {
             fclose(fp);
+            pthread_mutex_unlock(&csv_mutex);
             return -1;
         }
     }
@@ -399,13 +409,16 @@ int metrics_export_csv(const char *path, const char *exp_name, double elapsed_se
                 snap.cpu_sys_s,
                 snap.cpu_pct) < 0) {
         fclose(fp);
+        pthread_mutex_unlock(&csv_mutex);
         return -1;
     }
 
     if (fclose(fp) != 0) {
+        pthread_mutex_unlock(&csv_mutex);
         return -1;
     }
 
+    pthread_mutex_unlock(&csv_mutex);
     return 0;
 }
 

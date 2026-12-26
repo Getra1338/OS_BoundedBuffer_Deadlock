@@ -36,11 +36,22 @@ typedef struct {
     double wait_ms;
 } BlockedEntry;
 
+/* Kanonik döngü imzası kaydı. */
+typedef struct {
+    char sig[DL_CYCLE_BUF_SIZE];
+} CycleSig;
+
 /*
- * Tüm deadlock çizge ve izleyici durumunu koruyan tek dahili kilit.
- * Bilinçli olarak hiç destroy edilmez; böylece dl_init öncesi veya dl_destroy
- * sonrası gelen çağrılar yarış durumu olmadan güvenli no-op olarak döner.
+ * Kilit hiyerarşisi: dl_lifecycle_mutex -> dl_mutex.
+ * - dl_lifecycle_mutex yalnızca dl_init, dl_start_monitor, dl_stop_monitor
+ *   ve dl_destroy çağrılarını serileştirir.
+ * - Monitor thread'i ASLA dl_lifecycle_mutex almaz; yalnızca dl_mutex alır.
+ * - Worker kanca fonksiyonları (dl_request/acquire/release) yalnızca
+ *   dl_mutex alır.
+ * Her iki mutex bilinçli olarak hiç destroy edilmez; böylece dl_init öncesi
+ * veya dl_destroy sonrası gelen çağrılar güvenli no-op olarak döner.
  */
+static pthread_mutex_t dl_lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t dl_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 /* İzleyici thread'i erken uyandırmak için kullanılan koşul değişkeni. */
@@ -69,9 +80,10 @@ static int dl_monitor_stop_req = 0;
 static int dl_monitor_interval_ms = DL_DEFAULT_INTERVAL_MS;
 static int dl_summary_printed = 0;
 
-/* Döngü tekilleştirme durumu ve özet sayaçları. */
-static int dl_cycle_active = 0;
-static char dl_last_cycle_sig[DL_CYCLE_BUF_SIZE];
+/* Döngü tekilleştirme durumu (önceki taramadaki aktif imzalar) ve sayaçlar. */
+static CycleSig *prev_active_sigs = NULL;
+static int prev_active_count = 0;
+static int prev_active_cap = 0;
 static long dl_unique_cycle_count = 0;
 static long dl_total_cycle_detections = 0;
 static long dl_blocked_warning_count = 0;
@@ -150,20 +162,35 @@ static void dl_format_canonical_cycle_locked(const int *cycle_tids,
 }
 
 /**
- * Wait-For Graph üzerinde 3 renkli DFS ile döngü arar.
- * Kenar tanımı: u -> resource_owner[thread_waiting_for[u]].
- * Döngü bulunursa kanonik yolu out_cycle içine yazar ve 1 döndürür;
- * aksi hâlde 0 döndürür (çağıranın dl_mutex kilidini tutması gerekir).
+ * Verilen döngü imzasının liste içinde bulunup bulunmadığını kontrol eder.
  */
-static int dl_detect_cycle_locked(char *out_cycle, size_t out_size) {
+static int dl_sig_in_list(const CycleSig *list, int count, const char *sig) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (strcmp(list[i].sig, sig) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Wait-For Graph üzerinde 3 renkli iteratif DFS ile tüm düğüm-ayrık
+ * döngüleri arar (her thread en fazla 1 kaynak beklediğinden out-degree <= 1
+ * ve tüm yönlendirilmiş döngüler düğüm-ayrıktır).
+ * Kenar tanımı: u -> resource_owner[thread_waiting_for[u]].
+ * Bulunan kanonik döngü imzalarını out_cycles içine yazar (en fazla max_cycles)
+ * ve bulunan döngü sayısını döndürür (çağıranın dl_mutex kilidini tutması gerekir).
+ */
+static int dl_detect_cycles_locked(CycleSig *out_cycles, int max_cycles) {
     int *color;
     int *parent;
     int *cycle_tids;
-    int found = 0;
+    int found_count = 0;
     int start;
 
-    out_cycle[0] = '\0';
-    if (!dl_initialized || dl_num_threads <= 0) {
+    if (!dl_initialized || dl_num_threads <= 0 || !out_cycles || max_cycles <= 0) {
         return 0;
     }
 
@@ -181,7 +208,7 @@ static int dl_detect_cycle_locked(char *out_cycle, size_t out_size) {
         parent[start] = -1;
     }
 
-    for (start = 0; start < dl_num_threads && !found; start++) {
+    for (start = 0; start < dl_num_threads; start++) {
         int cur;
         int prev = -1;
 
@@ -189,8 +216,8 @@ static int dl_detect_cycle_locked(char *out_cycle, size_t out_size) {
             continue;
         }
 
-        /* Her düğümün en fazla bir giden WFG kenarı olduğundan döngüsüz
-         * yürüyüş (iterative DFS) yığın taşması olmadan tüm yolu izler. */
+        /* Her düğümün en fazla bir giden WFG kenarı olduğundan iteratif yürüyüş
+         * yığın taşması olmadan tüm yolu izler. */
         cur = start;
         while (cur >= 0 && cur < dl_num_threads) {
             int waited_res;
@@ -222,8 +249,13 @@ static int dl_detect_cycle_locked(char *out_cycle, size_t out_size) {
                     right--;
                 }
 
-                dl_format_canonical_cycle_locked(cycle_tids, count, out_cycle, out_size);
-                found = 1;
+                if (found_count < max_cycles) {
+                    dl_format_canonical_cycle_locked(cycle_tids,
+                                                     count,
+                                                     out_cycles[found_count].sig,
+                                                     sizeof(out_cycles[found_count].sig));
+                    found_count++;
+                }
                 break;
             }
 
@@ -261,7 +293,7 @@ static int dl_detect_cycle_locked(char *out_cycle, size_t out_size) {
     free(color);
     free(parent);
     free(cycle_tids);
-    return found;
+    return found_count;
 }
 
 /**
@@ -283,25 +315,39 @@ static void dl_calc_abstime(int interval_ms, struct timespec *out_ts) {
  * Arka planda periyodik olarak WFG döngü taraması ve bloke thread kontrolü
  * yapan izleyici thread fonksiyonu.
  *
- * Kendi kendine deadlock önlemek için dl_mutex kilitliyken hiçbir zaman
- * printf/fprintf veya metrics_record_deadlock() çağrısı yapılmaz.
+ * Monitor thread'i ASLA dl_lifecycle_mutex almaz; kendi kendine deadlock
+ * önlemek için dl_mutex kilitliyken hiçbir zaman printf/fprintf veya
+ * metrics_record_deadlock() çağrısı yapılmaz.
  */
 static void *dl_monitor_thread(void *arg) {
     int interval_ms;
+    int n_threads;
+    CycleSig *found_cycles = NULL;
+    CycleSig *new_cycles = NULL;
+    BlockedEntry *blocked_list = NULL;
 
     (void)arg;
 
     pthread_mutex_lock(&dl_mutex);
     interval_ms = dl_monitor_interval_ms;
+    n_threads = dl_num_threads;
+    pthread_mutex_unlock(&dl_mutex);
+
+    if (n_threads > 0) {
+        found_cycles = (CycleSig *)malloc((size_t)n_threads * sizeof(CycleSig));
+        new_cycles = (CycleSig *)malloc((size_t)n_threads * sizeof(CycleSig));
+        blocked_list = (BlockedEntry *)malloc((size_t)n_threads * sizeof(BlockedEntry));
+    }
+
+    pthread_mutex_lock(&dl_mutex);
 
     while (!dl_monitor_stop_req && dl_initialized) {
         struct timespec abstime;
         int wait_rc;
-        char local_cycle[DL_CYCLE_BUF_SIZE];
-        int has_cycle = 0;
-        int is_new_cycle = 0;
-        BlockedEntry *blocked_list = NULL;
+        int found_count = 0;
+        int new_count = 0;
         int blocked_count = 0;
+        int copy_count = 0;
         int i;
 
         /* Bekleme süresini pthread_cond_timedwait ile uygula; stop sinyali
@@ -319,39 +365,39 @@ static void *dl_monitor_thread(void *arg) {
             break;
         }
 
-        /* 1. Kriter: Döngüsel bekleme (Circular Wait) taraması. */
-        local_cycle[0] = '\0';
-        has_cycle = dl_detect_cycle_locked(local_cycle, sizeof(local_cycle));
-        if (has_cycle) {
-            dl_total_cycle_detections++;
-            if (!dl_cycle_active || strcmp(local_cycle, dl_last_cycle_sig) != 0) {
-                /* Yeni bir döngü başladı veya aktif döngü imzası değişti. */
-                dl_cycle_active = 1;
-                strncpy(dl_last_cycle_sig, local_cycle, sizeof(dl_last_cycle_sig) - 1);
-                dl_last_cycle_sig[sizeof(dl_last_cycle_sig) - 1] = '\0';
-                dl_unique_cycle_count++;
-                is_new_cycle = 1;
+        /* 1. Kriter: Tüm düğüm-ayrık döngüsel beklemelerin (Circular Wait) taraması. */
+        if (found_cycles && new_cycles && n_threads > 0) {
+            found_count = dl_detect_cycles_locked(found_cycles, n_threads);
+            for (i = 0; i < found_count; i++) {
+                dl_total_cycle_detections++;
+                if (!dl_sig_in_list(prev_active_sigs, prev_active_count, found_cycles[i].sig)) {
+                    dl_unique_cycle_count++;
+                    new_cycles[new_count++] = found_cycles[i];
+                }
             }
-        } else {
-            dl_cycle_active = 0;
-            dl_last_cycle_sig[0] = '\0';
+
+            /* Önceki tarama aktif listesini mevcut taramadaki imzalarla güncelle. */
+            if (prev_active_sigs) {
+                copy_count = (found_count <= prev_active_cap) ? found_count : prev_active_cap;
+                for (i = 0; i < copy_count; i++) {
+                    prev_active_sigs[i] = found_cycles[i];
+                }
+                prev_active_count = copy_count;
+            }
         }
 
         /* 2. Kriter: 500 ms eşiğinden uzun süredir bloke olan thread'ler. */
-        if (dl_num_threads > 0) {
+        if (blocked_list && dl_num_threads > 0) {
             double now = now_ms();
-            blocked_list = (BlockedEntry *)malloc((size_t)dl_num_threads * sizeof(BlockedEntry));
-            if (blocked_list) {
-                for (i = 0; i < dl_num_threads; i++) {
-                    if (thread_waiting_for[i] != -1 && thread_wait_start_ms[i] >= 0.0) {
-                        double waited = now - thread_wait_start_ms[i];
-                        if (waited >= DL_BLOCK_THRESHOLD_MS) {
-                            blocked_list[blocked_count].tid = i;
-                            blocked_list[blocked_count].res_id = thread_waiting_for[i];
-                            blocked_list[blocked_count].wait_ms = waited;
-                            blocked_count++;
-                            dl_blocked_warning_count++;
-                        }
+            for (i = 0; i < dl_num_threads && blocked_count < n_threads; i++) {
+                if (thread_waiting_for[i] != -1 && thread_wait_start_ms[i] >= 0.0) {
+                    double waited = now - thread_wait_start_ms[i];
+                    if (waited >= DL_BLOCK_THRESHOLD_MS) {
+                        blocked_list[blocked_count].tid = i;
+                        blocked_list[blocked_count].res_id = thread_waiting_for[i];
+                        blocked_list[blocked_count].wait_ms = waited;
+                        blocked_count++;
+                        dl_blocked_warning_count++;
                     }
                 }
             }
@@ -360,9 +406,11 @@ static void *dl_monitor_thread(void *arg) {
         /* Kilidi bırak; I/O ve dış modül çağrıları yalnızca kilit dışındadır. */
         pthread_mutex_unlock(&dl_mutex);
 
-        if (is_new_cycle) {
+        for (i = 0; i < new_count; i++) {
             metrics_record_deadlock();
-            printf("[DEADLOCK] Dongusel bekleme tespit edildi: %s\n", local_cycle);
+            printf("[DEADLOCK] Dongusel bekleme tespit edildi: %s\n", new_cycles[i].sig);
+        }
+        if (new_count > 0) {
             fflush(stdout);
         }
 
@@ -377,159 +425,22 @@ static void *dl_monitor_thread(void *arg) {
             fflush(stdout);
         }
 
-        free(blocked_list);
-
         pthread_mutex_lock(&dl_mutex);
     }
 
     pthread_mutex_unlock(&dl_mutex);
+
+    free(found_cycles);
+    free(new_cycles);
+    free(blocked_list);
     return NULL;
 }
 
 /**
- * Kaynak tahsis/bekleme çizgesi ve deadlock izleme modülünü başlatır.
+ * İzleyici thread'ini durdurup bir kez özet raporu basar.
+ * Çağıranın dl_lifecycle_mutex kilidini tutması gerekir.
  */
-int dl_init(int num_threads, int num_resources) {
-    pthread_condattr_t cond_attr;
-    int i;
-    int rc;
-
-    if (num_threads <= 0 || num_resources <= 0) {
-        return -1;
-    }
-
-    /* Önceki bir oturum açıksa güvenli biçimde temizle. */
-    dl_destroy();
-
-    pthread_mutex_lock(&dl_mutex);
-
-    resource_owner = (int *)malloc((size_t)num_resources * sizeof(int));
-    thread_waiting_for = (int *)malloc((size_t)num_threads * sizeof(int));
-    thread_wait_start_ms = (double *)malloc((size_t)num_threads * sizeof(double));
-    res_contention_count = (long *)calloc((size_t)num_resources, sizeof(long));
-    res_waiter_count = (int *)calloc((size_t)num_resources, sizeof(int));
-    res_max_waiters = (int *)calloc((size_t)num_resources, sizeof(int));
-
-    if (!resource_owner || !thread_waiting_for || !thread_wait_start_ms ||
-        !res_contention_count || !res_waiter_count || !res_max_waiters) {
-        free(resource_owner);
-        free(thread_waiting_for);
-        free(thread_wait_start_ms);
-        free(res_contention_count);
-        free(res_waiter_count);
-        free(res_max_waiters);
-        resource_owner = NULL;
-        thread_waiting_for = NULL;
-        thread_wait_start_ms = NULL;
-        res_contention_count = NULL;
-        res_waiter_count = NULL;
-        res_max_waiters = NULL;
-        pthread_mutex_unlock(&dl_mutex);
-        return -1;
-    }
-
-    /* Mümkünse CLOCK_MONOTONIC tabanlı koşul değişkeni oluştur. */
-    dl_cond_uses_monotonic = 0;
-    rc = pthread_condattr_init(&cond_attr);
-    if (rc == 0) {
-        if (pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC) == 0 &&
-            pthread_cond_init(&dl_stop_cond, &cond_attr) == 0) {
-            dl_cond_initialized = 1;
-            dl_cond_uses_monotonic = 1;
-        }
-        pthread_condattr_destroy(&cond_attr);
-    }
-    if (!dl_cond_initialized) {
-        if (pthread_cond_init(&dl_stop_cond, NULL) == 0) {
-            dl_cond_initialized = 1;
-            dl_cond_uses_monotonic = 0;
-        } else {
-            free(resource_owner);
-            free(thread_waiting_for);
-            free(thread_wait_start_ms);
-            free(res_contention_count);
-            free(res_waiter_count);
-            free(res_max_waiters);
-            resource_owner = NULL;
-            thread_waiting_for = NULL;
-            thread_wait_start_ms = NULL;
-            res_contention_count = NULL;
-            res_waiter_count = NULL;
-            res_max_waiters = NULL;
-            pthread_mutex_unlock(&dl_mutex);
-            return -1;
-        }
-    }
-
-    for (i = 0; i < num_resources; i++) {
-        resource_owner[i] = -1;
-    }
-    for (i = 0; i < num_threads; i++) {
-        thread_waiting_for[i] = -1;
-        thread_wait_start_ms[i] = -1.0;
-    }
-
-    dl_num_threads = num_threads;
-    dl_num_resources = num_resources;
-    dl_monitor_running = 0;
-    dl_monitor_started = 0;
-    dl_monitor_stop_req = 0;
-    dl_monitor_interval_ms = DL_DEFAULT_INTERVAL_MS;
-    dl_summary_printed = 0;
-    dl_cycle_active = 0;
-    dl_last_cycle_sig[0] = '\0';
-    dl_unique_cycle_count = 0;
-    dl_total_cycle_detections = 0;
-    dl_blocked_warning_count = 0;
-    dl_initialized = 1;
-
-    pthread_mutex_unlock(&dl_mutex);
-    return 0;
-}
-
-/**
- * Deadlock izleyici thread'ini belirtilen tarama aralığıyla (ms) başlatır.
- * İzleyici zaten çalışıyorsa çift thread açmadan 0 döndürür.
- */
-int dl_start_monitor(int interval_ms) {
-    int rc;
-
-    if (interval_ms <= 0) {
-        interval_ms = DL_DEFAULT_INTERVAL_MS;
-    }
-
-    pthread_mutex_lock(&dl_mutex);
-    if (!dl_initialized) {
-        pthread_mutex_unlock(&dl_mutex);
-        return -1;
-    }
-    if (dl_monitor_running) {
-        pthread_mutex_unlock(&dl_mutex);
-        return 0;
-    }
-
-    dl_monitor_interval_ms = interval_ms;
-    dl_monitor_stop_req = 0;
-    dl_summary_printed = 0;
-    dl_monitor_running = 1;
-    dl_monitor_started = 1;
-
-    rc = pthread_create(&dl_monitor_tid, NULL, dl_monitor_thread, NULL);
-    if (rc != 0) {
-        dl_monitor_running = 0;
-        dl_monitor_started = 0;
-        pthread_mutex_unlock(&dl_mutex);
-        return -1;
-    }
-
-    pthread_mutex_unlock(&dl_mutex);
-    return 0;
-}
-
-/**
- * İzleyici thread'ini hemen uyandırıp sonlandırır ve bir kez özet raporu basar.
- */
-void dl_stop_monitor(void) {
+static void dl_stop_monitor_locked(void) {
     int need_join = 0;
     pthread_t tid_to_join;
     int print_summary = 0;
@@ -553,6 +464,9 @@ void dl_stop_monitor(void) {
     }
     pthread_mutex_unlock(&dl_mutex);
 
+    /* dl_lifecycle_mutex hâlâ tutuluyorken join yap; monitor ASLA
+     * dl_lifecycle_mutex almadığından deadlock oluşmaz, eşzamanlı
+     * start/destroy çağrıları ise join tamamlanana kadar bloklanır. */
     if (need_join) {
         pthread_join(tid_to_join, NULL);
     }
@@ -583,7 +497,7 @@ void dl_stop_monitor(void) {
     }
     pthread_mutex_unlock(&dl_mutex);
 
-    /* Özet raporunu kilit dışında yazdır. */
+    /* Özet raporunu dl_mutex dışında yazdır. */
     if (print_summary) {
         printf("\n=== Deadlock Izleyici Ozeti ===\n");
         printf("Benzersiz dongu sayisi       : %ld\n", unique_cycles);
@@ -602,6 +516,217 @@ void dl_stop_monitor(void) {
 
     free(contention_copy);
     free(max_waiters_copy);
+}
+
+/**
+ * İzleyiciyi durdurur ve deadlock modülüne ait tüm kaynakları serbest bırakır.
+ * Çağıranın dl_lifecycle_mutex kilidini tutması gerekir.
+ */
+static void dl_destroy_locked(void) {
+    dl_stop_monitor_locked();
+
+    pthread_mutex_lock(&dl_mutex);
+    if (dl_initialized) {
+        free(resource_owner);
+        free(thread_waiting_for);
+        free(thread_wait_start_ms);
+        free(res_contention_count);
+        free(res_waiter_count);
+        free(res_max_waiters);
+        free(prev_active_sigs);
+
+        resource_owner = NULL;
+        thread_waiting_for = NULL;
+        thread_wait_start_ms = NULL;
+        res_contention_count = NULL;
+        res_waiter_count = NULL;
+        res_max_waiters = NULL;
+        prev_active_sigs = NULL;
+
+        if (dl_cond_initialized) {
+            pthread_cond_destroy(&dl_stop_cond);
+            dl_cond_initialized = 0;
+            dl_cond_uses_monotonic = 0;
+        }
+
+        dl_num_threads = 0;
+        dl_num_resources = 0;
+        dl_monitor_running = 0;
+        dl_monitor_started = 0;
+        dl_monitor_stop_req = 0;
+        dl_summary_printed = 0;
+        prev_active_count = 0;
+        prev_active_cap = 0;
+        dl_unique_cycle_count = 0;
+        dl_total_cycle_detections = 0;
+        dl_blocked_warning_count = 0;
+        dl_initialized = 0;
+    }
+    pthread_mutex_unlock(&dl_mutex);
+}
+
+/**
+ * Kaynak tahsis/bekleme çizgesi ve deadlock izleme modülünü başlatır.
+ */
+int dl_init(int num_threads, int num_resources) {
+    pthread_condattr_t cond_attr;
+    int i;
+    int rc;
+
+    if (num_threads <= 0 || num_resources <= 0) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&dl_lifecycle_mutex);
+
+    /* Önceki bir oturum açıksa güvenli biçimde temizle. */
+    dl_destroy_locked();
+
+    pthread_mutex_lock(&dl_mutex);
+
+    resource_owner = (int *)malloc((size_t)num_resources * sizeof(int));
+    thread_waiting_for = (int *)malloc((size_t)num_threads * sizeof(int));
+    thread_wait_start_ms = (double *)malloc((size_t)num_threads * sizeof(double));
+    res_contention_count = (long *)calloc((size_t)num_resources, sizeof(long));
+    res_waiter_count = (int *)calloc((size_t)num_resources, sizeof(int));
+    res_max_waiters = (int *)calloc((size_t)num_resources, sizeof(int));
+    prev_active_sigs = (CycleSig *)calloc((size_t)num_threads, sizeof(CycleSig));
+
+    if (!resource_owner || !thread_waiting_for || !thread_wait_start_ms ||
+        !res_contention_count || !res_waiter_count || !res_max_waiters ||
+        !prev_active_sigs) {
+        free(resource_owner);
+        free(thread_waiting_for);
+        free(thread_wait_start_ms);
+        free(res_contention_count);
+        free(res_waiter_count);
+        free(res_max_waiters);
+        free(prev_active_sigs);
+        resource_owner = NULL;
+        thread_waiting_for = NULL;
+        thread_wait_start_ms = NULL;
+        res_contention_count = NULL;
+        res_waiter_count = NULL;
+        res_max_waiters = NULL;
+        prev_active_sigs = NULL;
+        pthread_mutex_unlock(&dl_mutex);
+        pthread_mutex_unlock(&dl_lifecycle_mutex);
+        return -1;
+    }
+
+    /* Mümkünse CLOCK_MONOTONIC tabanlı koşul değişkeni oluştur. */
+    dl_cond_uses_monotonic = 0;
+    rc = pthread_condattr_init(&cond_attr);
+    if (rc == 0) {
+        if (pthread_condattr_setclock(&cond_attr, CLOCK_MONOTONIC) == 0 &&
+            pthread_cond_init(&dl_stop_cond, &cond_attr) == 0) {
+            dl_cond_initialized = 1;
+            dl_cond_uses_monotonic = 1;
+        }
+        pthread_condattr_destroy(&cond_attr);
+    }
+    if (!dl_cond_initialized) {
+        if (pthread_cond_init(&dl_stop_cond, NULL) == 0) {
+            dl_cond_initialized = 1;
+            dl_cond_uses_monotonic = 0;
+        } else {
+            free(resource_owner);
+            free(thread_waiting_for);
+            free(thread_wait_start_ms);
+            free(res_contention_count);
+            free(res_waiter_count);
+            free(res_max_waiters);
+            free(prev_active_sigs);
+            resource_owner = NULL;
+            thread_waiting_for = NULL;
+            thread_wait_start_ms = NULL;
+            res_contention_count = NULL;
+            res_waiter_count = NULL;
+            res_max_waiters = NULL;
+            prev_active_sigs = NULL;
+            pthread_mutex_unlock(&dl_mutex);
+            pthread_mutex_unlock(&dl_lifecycle_mutex);
+            return -1;
+        }
+    }
+
+    for (i = 0; i < num_resources; i++) {
+        resource_owner[i] = -1;
+    }
+    for (i = 0; i < num_threads; i++) {
+        thread_waiting_for[i] = -1;
+        thread_wait_start_ms[i] = -1.0;
+    }
+
+    dl_num_threads = num_threads;
+    dl_num_resources = num_resources;
+    dl_monitor_running = 0;
+    dl_monitor_started = 0;
+    dl_monitor_stop_req = 0;
+    dl_monitor_interval_ms = DL_DEFAULT_INTERVAL_MS;
+    dl_summary_printed = 0;
+    prev_active_count = 0;
+    prev_active_cap = num_threads;
+    dl_unique_cycle_count = 0;
+    dl_total_cycle_detections = 0;
+    dl_blocked_warning_count = 0;
+    dl_initialized = 1;
+
+    pthread_mutex_unlock(&dl_mutex);
+    pthread_mutex_unlock(&dl_lifecycle_mutex);
+    return 0;
+}
+
+/**
+ * Deadlock izleyici thread'ini belirtilen tarama aralığıyla (ms) başlatır.
+ * İzleyici zaten çalışıyorsa çift thread açmadan 0 döndürür.
+ */
+int dl_start_monitor(int interval_ms) {
+    int rc;
+
+    if (interval_ms <= 0) {
+        interval_ms = DL_DEFAULT_INTERVAL_MS;
+    }
+
+    pthread_mutex_lock(&dl_lifecycle_mutex);
+    pthread_mutex_lock(&dl_mutex);
+    if (!dl_initialized) {
+        pthread_mutex_unlock(&dl_mutex);
+        pthread_mutex_unlock(&dl_lifecycle_mutex);
+        return -1;
+    }
+    if (dl_monitor_running) {
+        pthread_mutex_unlock(&dl_mutex);
+        pthread_mutex_unlock(&dl_lifecycle_mutex);
+        return 0;
+    }
+
+    dl_monitor_interval_ms = interval_ms;
+    dl_monitor_stop_req = 0;
+
+    rc = pthread_create(&dl_monitor_tid, NULL, dl_monitor_thread, NULL);
+    if (rc != 0) {
+        pthread_mutex_unlock(&dl_mutex);
+        pthread_mutex_unlock(&dl_lifecycle_mutex);
+        return -1;
+    }
+
+    dl_monitor_running = 1;
+    dl_monitor_started = 1;
+    dl_summary_printed = 0;
+
+    pthread_mutex_unlock(&dl_mutex);
+    pthread_mutex_unlock(&dl_lifecycle_mutex);
+    return 0;
+}
+
+/**
+ * İzleyici thread'ini hemen uyandırıp sonlandırır ve bir kez özet raporu basar.
+ */
+void dl_stop_monitor(void) {
+    pthread_mutex_lock(&dl_lifecycle_mutex);
+    dl_stop_monitor_locked();
+    pthread_mutex_unlock(&dl_lifecycle_mutex);
 }
 
 /**
@@ -686,42 +811,7 @@ void dl_release_resource(int tid, int res_id) {
  * Çift çağrıya ve dl_init yapılmamış duruma karşı güvenlidir.
  */
 void dl_destroy(void) {
-    dl_stop_monitor();
-
-    pthread_mutex_lock(&dl_mutex);
-    if (dl_initialized) {
-        free(resource_owner);
-        free(thread_waiting_for);
-        free(thread_wait_start_ms);
-        free(res_contention_count);
-        free(res_waiter_count);
-        free(res_max_waiters);
-
-        resource_owner = NULL;
-        thread_waiting_for = NULL;
-        thread_wait_start_ms = NULL;
-        res_contention_count = NULL;
-        res_waiter_count = NULL;
-        res_max_waiters = NULL;
-
-        if (dl_cond_initialized) {
-            pthread_cond_destroy(&dl_stop_cond);
-            dl_cond_initialized = 0;
-            dl_cond_uses_monotonic = 0;
-        }
-
-        dl_num_threads = 0;
-        dl_num_resources = 0;
-        dl_monitor_running = 0;
-        dl_monitor_started = 0;
-        dl_monitor_stop_req = 0;
-        dl_summary_printed = 0;
-        dl_cycle_active = 0;
-        dl_last_cycle_sig[0] = '\0';
-        dl_unique_cycle_count = 0;
-        dl_total_cycle_detections = 0;
-        dl_blocked_warning_count = 0;
-        dl_initialized = 0;
-    }
-    pthread_mutex_unlock(&dl_mutex);
+    pthread_mutex_lock(&dl_lifecycle_mutex);
+    dl_destroy_locked();
+    pthread_mutex_unlock(&dl_lifecycle_mutex);
 }
